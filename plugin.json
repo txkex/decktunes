@@ -1,0 +1,11 @@
+{
+  "name": "DeckTunes",
+  "author": "txkex",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["music", "jellyfin", "media"],
+    "description": "A Jellyfin music player in your Quick Access Menu: library, search, synced lyrics, equalizer and lossless streaming. Keeps playing while you game.",
+    "image": ""
+  }
+}

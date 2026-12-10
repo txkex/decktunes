@@ -1,0 +1,65 @@
+# Builds DeckTunes and publishes a GitHub Release.
+# Bump "version" in package.json, then push a matching tag (e.g. v0.2.0),
+# or run it by hand from the Actions tab.
+# The plugin's updater looks for the DeckTunes.zip asset on the latest release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.2.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the tag
+        id: tag
+        run: |
+          TAG="${{ github.event.inputs.tag }}"; [ -n "$TAG" ] || TAG="${GITHUB_REF_NAME}"
+          VER="$(node -p "require('./package.json').version")"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          if [ "v$VER" != "$TAG" ]; then
+            echo "::error::Tag $TAG doesn't match version $VER in package.json"; exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Build
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Package
+        run: |
+          mkdir -p out/stage/DeckTunes/dist
+          cp dist/index.js out/stage/DeckTunes/dist/
+          cp main.py plugin.json package.json LICENSE README.md out/stage/DeckTunes/
+          (cd out/stage && zip -r -9 ../DeckTunes.zip DeckTunes)
+          sha256sum out/DeckTunes.zip | tee out/DeckTunes.zip.sha256
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: DeckTunes ${{ steps.tag.outputs.version }}
+          generate_release_notes: true
+          files: |
+            out/DeckTunes.zip
+            out/DeckTunes.zip.sha256
