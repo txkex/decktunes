@@ -1,6 +1,6 @@
 {
   "name": "deck-tunes",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "DeckTunes: a Jellyfin music player for Decky Loader",
   "type": "module",
   "scripts": {

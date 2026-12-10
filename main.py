@@ -102,12 +102,48 @@ def _auth_header(token: str | None = None) -> str:
     return "MediaBrowser " + ", ".join(parts)
 
 
+# Decky's bundled Python doesn't know where SteamOS keeps its trusted
+# certificates, so https fails with CERTIFICATE_VERIFY_FAILED unless we load
+# them ourselves.
+CA_FILES = (
+    "/etc/ssl/certs/ca-certificates.crt",                 # SteamOS / Arch, Debian
+    "/etc/ca-certificates/extracted/tls-ca-bundle.pem",   # SteamOS / Arch
+    "/etc/pki/tls/certs/ca-bundle.crt",                   # Fedora
+    "/etc/ssl/cert.pem",
+)
+_trusted: ssl.SSLContext | None = None
+
+
+def _trusted_ctx() -> ssl.SSLContext:
+    """A context that checks certificates against the system's trusted list."""
+    global _trusted
+    if _trusted is None:
+        ctx = ssl.create_default_context()
+        for f in CA_FILES:
+            if os.path.isfile(f):
+                try:
+                    ctx.load_verify_locations(cafile=f)
+                    break
+                except (OSError, ssl.SSLError):
+                    continue
+        else:
+            try:
+                import certifi  # only if it happens to be there
+                ctx.load_verify_locations(cafile=certifi.where())
+            except Exception:
+                pass
+        _trusted = ctx
+    return _trusted
+
+
 def _ssl_ctx() -> ssl.SSLContext:
-    ctx = ssl.create_default_context()
+    """For the Jellyfin server: honours "Allow self-signed certificate"."""
     if _config.get("insecure"):
+        ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-    return ctx
+        return ctx
+    return _trusted_ctx()
 
 
 def _server_candidates(url: str) -> list:
@@ -151,7 +187,9 @@ def _request(method: str, url: str, body=None, headers=None, timeout=20, jellyfi
         data = json.dumps(body).encode("utf-8")
         hdrs["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
-    ctx = _ssl_ctx() if url.lower().startswith("https") else None
+    ctx = None
+    if url.lower().startswith("https"):
+        ctx = _ssl_ctx() if jellyfin else _trusted_ctx()
     with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
         raw = resp.read()
         if not raw:
@@ -862,7 +900,7 @@ class Plugin:
             req = urllib.request.Request(
                 f"https://api.github.com/repos/{REPO}/releases/latest",
                 headers={"Accept": "application/vnd.github+json", "User-Agent": f"DeckTunes/{VERSION}"})
-            with urllib.request.urlopen(req, timeout=10) as r:
+            with urllib.request.urlopen(req, timeout=10, context=_trusted_ctx()) as r:
                 rel = json.loads(r.read().decode("utf-8"))
             latest = (rel.get("tag_name") or "").lstrip("v")
             asset = next((a for a in rel.get("assets", []) if a.get("name") == "DeckTunes.zip"), None)
@@ -871,7 +909,7 @@ class Plugin:
             if out["available"]:
                 # hash the exact file Decky will fetch, so it can verify it
                 url = asset["browser_download_url"]
-                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": f"DeckTunes/{VERSION}"}), timeout=30) as r:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": f"DeckTunes/{VERSION}"}), timeout=30, context=_trusted_ctx()) as r:
                     data = r.read()
                 out.update({"url": url, "sha256": hashlib.sha256(data).hexdigest()})
             return out
