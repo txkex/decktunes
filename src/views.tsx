@@ -14,7 +14,7 @@ import {
   showContextMenu,
 } from "@decky/ui";
 import { openFilePicker, toaster } from "@decky/api";
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, ReactNode, CSSProperties } from "react";
+import { memo, useEffect, useMemo, useRef, useState, ReactNode, CSSProperties } from "react";
 import {
   FaCheckCircle, FaChevronLeft, FaClock, FaCog, FaCompactDisc, FaDownload, FaFolderOpen, FaHeart, FaHistory,
   FaListUl, FaMagic, FaMicrophoneAlt, FaMusic, FaPause, FaPlay, FaRandom, FaRedo, FaRegHeart, FaSearch,
@@ -64,20 +64,24 @@ const accent = () => ACCENTS[player.settings.accent] || ACCENTS["Steam Blue"];
 // Steam marks the focused control with .gpfocus. Coloured buttons only keep
 // their colour while unfocused, so the focus highlight always shows.
 const CSS = `
-.dt-btn { min-width: 0 !important; padding: 0 !important; display: flex !important; align-items: center;
-  justify-content: center; gap: 6px; border-radius: 10px !important; height: 40px; flex: 1; font-size: 12px;
-  transition: transform .12s ease; }
-.dt-btn.gpfocus, .dt-btn:hover { transform: scale(1.04); }
-.dt-btn.dt-tool { flex-direction: column; gap: 3px; height: 50px; }
-.dt-btn.dt-tool span { font-size: 10px; opacity: .8; line-height: 10px; }
-.dt-btn.dt-round { border-radius: 50% !important; flex: none; position: relative; }
+.dt-btn { min-width: 0 !important; padding: 0 !important; margin: 0 !important; display: flex !important;
+  align-items: center; justify-content: center; gap: 6px; border-radius: 10px !important; height: 38px;
+  flex: 1; font-size: 12px; line-height: 1 !important; box-sizing: border-box; overflow: hidden; }
+.dt-btn > span { line-height: 1 !important; white-space: nowrap; }
+.dt-btn.dt-tool { flex-direction: column; gap: 4px; height: 44px; }
+.dt-btn.dt-tool > span:last-child { font-size: 10px; opacity: .8; }
+.dt-btn.dt-round { border-radius: 50% !important; flex: none; position: relative; overflow: visible; }
 .dt-btn.dt-primary:not(.gpfocus) { background: var(--dt-accent) !important; color: #fff !important; }
-.dt-btn.dt-primary { box-shadow: 0 4px 14px color-mix(in srgb, var(--dt-accent) 45%, transparent); }
 .dt-btn .dt-on { color: var(--dt-accent); }
 .dt-btn.gpfocus .dt-on { color: inherit; }
-.dt-dot { position: absolute; bottom: 4px; left: 50%; width: 4px; height: 4px; margin-left: -2px;
+.dt-dot { position: absolute; bottom: 3px; left: 50%; width: 4px; height: 4px; margin-left: -2px;
   border-radius: 50%; background: var(--dt-accent); }
-.dt-lyrics-line { transition: opacity .3s ease, transform .3s ease; transform-origin: center; }
+.dt-row { line-height: normal !important; box-sizing: border-box; }
+.dt-lyrics { scrollbar-width: none; }
+.dt-lyrics::-webkit-scrollbar { display: none; }
+.dt-line { transition: opacity .3s ease, transform .3s ease, background .15s; transform-origin: center;
+  border-radius: 8px; cursor: pointer; }
+.dt-line.dt-lfocus { background: rgba(255,255,255,.12); opacity: 1 !important; }
 `;
 
 // --------------------------------------------------------------------------
@@ -102,7 +106,7 @@ function Btn(props: {
 
 const BtnRow = ({ children, style }: { children: ReactNode; style?: CSSProperties }) => (
   <PanelSectionRow>
-    <Focusable style={{ display: "flex", gap: 6, alignItems: "center", ...style }} flow-children="horizontal">{children}</Focusable>
+    <Focusable style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "nowrap", padding: "3px 0", ...style }} flow-children="horizontal">{children}</Focusable>
   </PanelSectionRow>
 );
 
@@ -133,6 +137,7 @@ function Row(props: {
   return (
     <PanelSectionRow>
       <DialogButton
+        className="dt-row"
         onClick={onClick}
         onOptionsButton={onOptions}
         onOptionsActionDescription={onOptions ? "More" : undefined}
@@ -140,7 +145,7 @@ function Row(props: {
         onSecondaryActionDescription={onSecondary ? secondaryLabel || "Add to queue" : undefined}
         style={{
           display: "flex", alignItems: "center", gap: 10, padding: "5px 8px", minWidth: 0, width: "100%",
-          textAlign: "left", marginBottom: 2, borderRadius: 8,
+          textAlign: "left", margin: "0 0 3px 0", borderRadius: 8,
           ...(active ? { boxShadow: `inset 3px 0 0 ${accent()}` } : {}),
         }}
       >
@@ -438,19 +443,20 @@ function Progress() {
   const t = useTime();
   const d = player.duration;
   return (
-    <>
+    <div>
       <SliderField
         value={Math.min(t, d || 0)}
         min={0}
         max={Math.max(1, Math.floor(d))}
         step={1}
         minimumDpadGranularity={5}
+        bottomSeparator="none"
         onChange={(v) => player.seek(v)}
       />
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, opacity: 0.65, marginTop: -6 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, opacity: 0.65, lineHeight: "14px" }}>
         <span>{B.fmtTime(t)}</span><span>-{B.fmtTime(Math.max(0, d - t))}</span>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -472,13 +478,13 @@ function Transport({ big }: { big?: boolean }) {
     );
   }
   return (
-    <BtnRow style={{ justifyContent: "space-between", padding: "4px 0" }}>
-      <Btn round={38} icon={<FaRandom size={14} />} active={p.shuffle} onClick={() => p.toggleShuffle()} />
-      <Btn round={48} icon={<FaStepBackward size={17} />} onClick={() => p.prev()} />
-      <Btn round={62} primary icon={<PlayIcon size={22} />} onClick={() => p.toggle()} />
-      <Btn round={48} icon={<FaStepForward size={17} />} onClick={() => p.next()} />
+    <BtnRow style={{ justifyContent: "space-between" }}>
+      <Btn round={34} icon={<FaRandom size={13} />} active={p.shuffle} onClick={() => p.toggleShuffle()} />
+      <Btn round={42} icon={<FaStepBackward size={15} />} onClick={() => p.prev()} />
+      <Btn round={52} primary icon={<PlayIcon size={19} />} onClick={() => p.toggle()} />
+      <Btn round={42} icon={<FaStepForward size={15} />} onClick={() => p.next()} />
       <Btn
-        round={38}
+        round={34}
         active={p.repeat !== "off"}
         onClick={() => p.cycleRepeat()}
         icon={
@@ -513,21 +519,20 @@ function NowView() {
     <PanelSection>
       <Header title="Now playing" />
       <PanelSectionRow>
-        <div style={{ display: "flex", justifyContent: "center", padding: "4px 0" }}>
-          <div style={{ boxShadow: `0 6px 24px ${accent()}55`, borderRadius: 8 }}><Art item={cur} size={210} /></div>
+        <div style={{ display: "flex", justifyContent: "center", padding: "2px 0 6px" }}>
+          <div style={{ boxShadow: `0 4px 18px ${accent()}44`, borderRadius: 8 }}><Art item={cur} size={150} /></div>
         </div>
       </PanelSectionRow>
       <PanelSectionRow>
-        <div style={{ textAlign: "center", padding: "4px 0" }}>
-          <div style={{ ...ell, fontWeight: "bold", fontSize: 16 }}>{cur.Name}</div>
-          <div style={{ ...ell, fontSize: 12, opacity: 0.7 }}>{B.artistOf(cur)}</div>
-          <div style={{ ...ell, fontSize: 11, opacity: 0.5 }}>{cur.Album}</div>
+        <div style={{ textAlign: "center", lineHeight: "18px" }}>
+          <div style={{ ...ell, fontWeight: "bold", fontSize: 15 }}>{cur.Name}</div>
+          <div style={{ ...ell, fontSize: 12, opacity: 0.7 }}>{[B.artistOf(cur), cur.Album].filter(Boolean).join(" · ")}</div>
           {p.error && <div style={{ fontSize: 11, color: "#ff6b6b" }}>{p.error}</div>}
         </div>
       </PanelSectionRow>
       <PanelSectionRow><Progress /></PanelSectionRow>
       <Transport big />
-      <BtnRow style={{ marginTop: 6 }}>
+      <BtnRow>
         <Btn tool icon={fav ? <FaHeart /> : <FaRegHeart />} active={fav} label="Like" onClick={() => toggleFav(cur)} />
         <Btn tool icon={<FaMicrophoneAlt />} label="Lyrics" onClick={() => go({ kind: "lyrics" })} />
         <Btn tool icon={<FaListUl />} label="Queue" onClick={() => go({ kind: "queue" })} />
@@ -539,6 +544,7 @@ function NowView() {
           icon={<FaVolumeUp />}
           value={Math.round(p.settings.volume * 100)}
           min={0} max={100} step={1}
+          bottomSeparator="none"
           onChange={(v) => p.setVolume(v / 100)}
         />
       </PanelSectionRow>
@@ -587,49 +593,60 @@ function useActiveLine(lines: Line[]): number {
   return idx;
 }
 
-const LyricLine = memo(function LyricLine({ text, dist }: { text: string; dist: number }) {
+const LyricLine = memo(function LyricLine({ text, t, dist, onPick }: { text: string; t: number; dist: number; onPick: (t: number) => void }) {
   const active = dist === 0;
   return (
-    <div
-      className="dt-lyrics-line"
+    <Focusable
+      className="dt-line"
+      focusClassName="dt-lfocus"
+      noFocusRing
+      onActivate={() => onPick(t)}
+      onClick={() => onPick(t)}
       style={{
         fontSize: 16,
         lineHeight: "21px",
-        padding: "6px 4px",
+        padding: "6px 8px",
         textAlign: "center",
         fontWeight: active ? "bold" : "normal",
         color: active ? "#fff" : undefined,
         opacity: active ? 1 : dist <= 2 ? 0.5 : 0.25,
-        transform: active ? "scale(1.06)" : "scale(0.94)",
+        transform: active ? "scale(1.05)" : "scale(0.95)",
         textShadow: active ? `0 0 14px ${accent()}` : undefined,
       }}
     >
-      {text || "♪"}
-    </div>
+      {text || "\u266a"}
+    </Focusable>
   );
 });
 
 function SyncedLyrics({ lines }: { lines: Line[] }) {
   const active = useActiveLine(lines);
   const box = useRef<HTMLDivElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const [offset, setOffset] = useState(0);
-  useLayoutEffect(() => {
-    const el = list.current?.children[Math.max(0, active)] as HTMLElement | undefined;
-    const h = box.current?.clientHeight ?? 300;
-    if (el) setOffset(h / 2 - (el.offsetTop + el.offsetHeight / 2));
-  }, [active, lines]);
+  const [picking, setPicking] = useState(false); // a line has controller focus: stop following
+  // follow the song: centre the sung line
+  useEffect(() => {
+    if (picking) return;
+    const b = box.current;
+    const el = b?.firstElementChild?.children[Math.max(0, active)] as HTMLElement | undefined;
+    if (b && el) b.scrollTo({ top: el.offsetTop - b.clientHeight / 2 + el.offsetHeight / 2, behavior: "smooth" });
+  }, [active, picking]);
+  const pick = useMemo(() => (t: number) => {
+    player.seek(t);
+    if (player.audio.paused) player.toggle();
+    setPicking(false);
+  }, []);
   return (
-    <div ref={box} style={{ height: 320, overflow: "hidden", position: "relative" }}>
-      <div
-        ref={list}
-        style={{
-          transform: `translate3d(0, ${offset}px, 0)`,
-          transition: "transform 0.45s cubic-bezier(.2,.7,.2,1)",
-          willChange: "transform",
-        }}
-      >
-        {lines.map((l, i) => <LyricLine key={i} text={l.text} dist={Math.min(3, Math.abs(i - active))} />)}
+    <div
+      ref={box}
+      className="dt-lyrics"
+      onFocus={() => setPicking(true)}
+      onBlur={(e) => { if (!box.current?.contains(e.relatedTarget as Node)) setPicking(false); }}
+      style={{ height: 300, overflowY: "auto", position: "relative" }}
+    >
+      <div style={{ padding: "130px 0" }}>
+        {lines.map((l, i) => (
+          <LyricLine key={i} text={l.text} t={l.t} dist={Math.min(3, Math.abs(i - active))} onPick={pick} />
+        ))}
       </div>
     </div>
   );
@@ -660,6 +677,7 @@ function LyricsView() {
         </PanelSectionRow>
       )}
       {cur && <Transport />}
+      {lines.length > 0 && <Note>Tap a line, or pick one with the D-pad and press A, to jump there.</Note>}
       {ly?.source && <Note>Lyrics from {ly.source}</Note>}
     </PanelSection>
   );
