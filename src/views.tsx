@@ -652,6 +652,24 @@ function SyncedLyrics({ lines }: { lines: Line[] }) {
   );
 }
 
+/** Song and play controls, kept at the top so they're always in view. */
+function LyricsBar() {
+  const p = usePlayer();
+  const cur = p.current!;
+  return (
+    <BtnRow style={{ gap: 8 }}>
+      <Art item={cur} size={36} />
+      <div style={{ flex: 1, minWidth: 0, lineHeight: "16px" }}>
+        <div style={{ ...ell, fontSize: 13, fontWeight: "bold" }}>{cur.Name}</div>
+        <div style={{ ...ell, fontSize: 11, opacity: 0.65 }}>{B.artistOf(cur)}</div>
+      </div>
+      <Btn round={34} icon={<FaStepBackward size={12} />} onClick={() => p.prev()} />
+      <Btn round={42} primary icon={<PlayIcon size={15} />} onClick={() => p.toggle()} />
+      <Btn round={34} icon={<FaStepForward size={12} />} onClick={() => p.next()} />
+    </BtnRow>
+  );
+}
+
 function LyricsView() {
   const p = usePlayer();
   const cur = p.current;
@@ -663,11 +681,7 @@ function LyricsView() {
     <PanelSection>
       <Header title="Lyrics" />
       {!cur && <Note>Nothing is playing.</Note>}
-      {cur && (
-        <PanelSectionRow>
-          <div style={{ fontSize: 12, opacity: 0.7, textAlign: "center", ...ell }}>{cur.Name} · {B.artistOf(cur)}</div>
-        </PanelSectionRow>
-      )}
+      {cur && <LyricsBar />}
       {cur && !ly && <Loading />}
       {ly && (ly.none || ly.error) && <Note>{ly.error ? ly.error : "No lyrics found for this song."}</Note>}
       {lines.length > 0 && <PanelSectionRow><SyncedLyrics lines={lines} /></PanelSectionRow>}
@@ -676,7 +690,6 @@ function LyricsView() {
           <div style={{ whiteSpace: "pre-wrap", fontSize: 13, lineHeight: "19px", opacity: 0.9 }}>{ly.plain}</div>
         </PanelSectionRow>
       )}
-      {cur && <Transport />}
       {lines.length > 0 && <Note>Tap a line, or pick one with the D-pad and press A, to jump there.</Note>}
       {ly?.source && <Note>Lyrics from {ly.source}</Note>}
     </PanelSection>
