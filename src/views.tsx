@@ -1,17 +1,22 @@
 import {
   ButtonItem,
+  ConfirmModal,
   DialogButton,
   DropdownItem,
   Focusable,
   Menu,
   MenuItem,
+  Navigation,
   PanelSection,
   PanelSectionRow,
+  QuickAccessTab,
   SliderField,
   Spinner,
   TextField,
   ToggleField,
   showContextMenu,
+  showModal,
+  useQuickAccessVisible,
 } from "@decky/ui";
 import { openFilePicker, toaster } from "@decky/api";
 import { memo, useEffect, useMemo, useRef, useState, ReactNode, CSSProperties } from "react";
@@ -132,11 +137,10 @@ function Art({ item, size, round }: { item: Item | null | undefined; size: numbe
 
 function Row(props: {
   item?: Item; title: ReactNode; sub?: ReactNode; onClick: () => void; round?: boolean; active?: boolean;
-  icon?: ReactNode; onOptions?: () => void; onSecondary?: () => void; secondaryLabel?: string; right?: ReactNode;
+  icon?: ReactNode; onOptions?: () => void; onSecondary?: () => void; secondaryLabel?: string; right?: ReactNode; action?: ReactNode;
 }) {
-  const { item, title, sub, onClick, round, active, icon, onOptions, onSecondary, secondaryLabel, right } = props;
-  return (
-    <PanelSectionRow>
+  const { item, title, sub, onClick, round, active, icon, onOptions, onSecondary, secondaryLabel, right, action } = props;
+  const row = (
       <DialogButton
         className="dt-row"
         onClick={onClick}
@@ -146,7 +150,7 @@ function Row(props: {
         onSecondaryActionDescription={onSecondary ? secondaryLabel || "Add to queue" : undefined}
         style={{
           display: "flex", alignItems: "center", gap: 10, padding: "5px 8px", minWidth: 0, width: "100%",
-          textAlign: "left", margin: "0 0 3px 0", borderRadius: 8,
+          textAlign: "left", margin: action ? 0 : "0 0 3px 0", borderRadius: 8, ...(action ? { flex: 1 } : {}),
           ...(active ? { boxShadow: `inset 3px 0 0 ${accent()}` } : {}),
         }}
       >
@@ -157,6 +161,12 @@ function Row(props: {
         </div>
         {right}
       </DialogButton>
+  );
+  return (
+    <PanelSectionRow>
+      {action
+        ? <Focusable style={{ display: "flex", gap: 4, alignItems: "stretch", marginBottom: 3 }} flow-children="horizontal">{row}{action}</Focusable>
+        : row}
     </PanelSectionRow>
   );
 }
@@ -223,6 +233,7 @@ async function toggleFav(item: Item) {
 // ---- downloads (shared) ----------------------------------------------------
 
 let watching = false;
+let pending = new Set<string>(); // songs waiting or downloading
 
 /** While downloads run, check on them now and then; stops by itself. */
 function watchDownloads() {
@@ -231,6 +242,7 @@ function watchDownloads() {
   const tick = async () => {
     try {
       const d = await B.getDownloads();
+      pending = new Set(d.active.filter((a) => a.state !== "error").map((a) => a.item.Id));
       await player.refreshDownloaded();
       const running = d.active.some((a) => a.state !== "error");
       if (running) { setTimeout(tick, 3000); return; }
@@ -246,8 +258,27 @@ async function downloadItem(item: Item) {
   await withSongs(item, async (songs) => {
     const r = await B.download(songs.map(slim));
     toast(r.added ? `Downloading ${r.added} song${r.added > 1 ? "s" : ""}` : "Already downloaded");
-    if (r.added) watchDownloads();
+    if (r.added) {
+      for (const s of songs) if (!player.downloaded.has(s.Id)) pending.add(s.Id);
+      player.emit();
+      watchDownloads();
+    }
   });
+}
+
+/** Download button beside a song, album or playlist. */
+function DownloadBtn({ item }: { item: Item }) {
+  const p = usePlayer();
+  const saved = p.downloaded.has(item.Id);
+  const busy = !saved && pending.has(item.Id);
+  return (
+    <Btn
+      icon={saved ? <FaCheckCircle size={14} /> : busy ? <Spinner style={{ width: 16 }} /> : <FaDownload size={13} />}
+      active={saved}
+      onClick={() => (saved ? itemMenu(item) : busy ? go({ kind: "downloads" }) : downloadItem(item))}
+      style={{ flex: "none", width: 38, height: "auto" }}
+    />
+  );
 }
 
 function itemMenu(item: Item) {
@@ -283,7 +314,7 @@ function ItemRow({ item, context, index }: { item: Item; context?: Item[]; index
       else p.playList([item], 0, false);
     } else go({ kind: "detail", item });
   };
-  const saved = isSong && p.downloaded.has(item.Id);
+  const canSave = isSong || item.Type === "MusicAlbum" || item.Type === "Playlist";
   return (
     <Row
       item={item}
@@ -296,10 +327,10 @@ function ItemRow({ item, context, index }: { item: Item; context?: Item[]; index
       onSecondary={() => withSongs(item, (s) => { p.addToQueue(s); toast(item.Name, "Added to queue"); })}
       right={isSong ? (
         <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, opacity: 0.6 }}>
-          {saved && <FaCheckCircle size={11} color={accent()} />}
           {item.RunTimeTicks ? B.fmtTime(item.RunTimeTicks / 1e7) : null}
         </span>
       ) : null}
+      action={canSave ? <DownloadBtn item={item} /> : undefined}
     />
   );
 }
@@ -342,7 +373,7 @@ function loaderFor(list: ListKind) {
       case "playlists": return B.items({ ...page, IncludeItemTypes: "Playlist", MediaTypes: "Audio", SortBy: "SortName" });
       case "favourites": return B.items({ ...page, IncludeItemTypes: "Audio,MusicAlbum,MusicArtist,Playlist", Filters: "IsFavorite", SortBy: "SortName" });
       case "played": return B.items({ ...page, IncludeItemTypes: "Audio", Filters: "IsPlayed", SortBy: "DatePlayed", SortOrder: "Descending" });
-      case "latest": return B.latestAlbums(30).then((items) => ({ items, total: items.length }));
+      case "latest": return B.items({ ...page, ...B.NEWEST });
     }
   };
 }
@@ -362,7 +393,7 @@ function ListView({ list, title }: { list: ListKind; title: string }) {
       {busy && <Loading />}
       {err && <Note>{err}</Note>}
       {!busy && !err && !items.length && <Note>Nothing here yet.</Note>}
-      {!busy && items.length < total && list !== "latest" && (
+      {!busy && items.length < total && (
         <PanelSectionRow><ButtonItem layout="below" onClick={more}>Load more ({total - items.length} left)</ButtonItem></PanelSectionRow>
       )}
     </PanelSection>
@@ -516,6 +547,8 @@ function NowView() {
   const cur = p.current;
   if (!cur) return <PanelSection><Header title="Now playing" /><Note>Nothing is playing.</Note></PanelSection>;
   const fav = !!cur.UserData?.IsFavorite;
+  const saved = p.downloaded.has(cur.Id);
+  const saving = !saved && pending.has(cur.Id);
   return (
     <PanelSection>
       <Header title="Now playing" />
@@ -535,6 +568,8 @@ function NowView() {
       <Transport big />
       <BtnRow>
         <Btn tool icon={fav ? <FaHeart /> : <FaRegHeart />} active={fav} label="Like" onClick={() => toggleFav(cur)} />
+        <Btn tool icon={saved ? <FaCheckCircle /> : saving ? <Spinner style={{ width: 13 }} /> : <FaDownload />} active={saved} label={saved ? "Saved" : "Save"}
+          onClick={() => (saved ? itemMenu(cur) : saving ? go({ kind: "downloads" }) : downloadItem(cur))} />
         <Btn tool icon={<FaMicrophoneAlt />} label="Lyrics" onClick={() => go({ kind: "lyrics" })} />
         <Btn tool icon={<FaListUl />} label="Queue" onClick={() => go({ kind: "queue" })} />
         <Btn tool icon={<FaMagic />} label="Mix" onClick={() => startMix(cur)} />
@@ -740,13 +775,37 @@ function QueueView() {
 
 let lastQuery = "";
 
-function SearchView() {
+// Typed in a window of its own: Steam's keyboard opens behind the side menu.
+function SearchModal({ closeModal }: { closeModal?: () => void }) {
   const [q, setQ] = useState(lastQuery);
+  const done = useRef(false);
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    if (save) { lastQuery = q.trim(); navEmit(); }
+    closeModal?.();
+    setTimeout(() => Navigation.OpenQuickAccessMenu(QuickAccessTab.Decky), 200); // back to the results
+  };
+  return (
+    <ConfirmModal strTitle="Search" strOKButtonText="Search" onOK={() => finish(true)} onCancel={() => finish(false)} closeModal={closeModal}>
+      <TextField label="Artists, albums, songs" value={q} focusOnMount bShowClearAction
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") finish(true); }} />
+    </ConfirmModal>
+  );
+}
+
+function askSearch() {
+  showModal(<SearchModal />);
+  Navigation.CloseSideMenus();
+}
+
+function SearchView() {
+  const q = lastQuery;
   const [res, setRes] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    lastQuery = q;
-    if (q.trim().length < 2) { setRes([]); return; }
+    if (q.trim().length < 2) { setRes([]); setBusy(false); return; }
     let live = true;
     setBusy(true);
     const h = setTimeout(async () => {
@@ -771,7 +830,7 @@ function SearchView() {
     <PanelSection>
       <Header title="Search" />
       <PanelSectionRow>
-        <TextField label="Artists, albums, songs" value={q} onChange={(e) => setQ(e.target.value)} />
+        <ButtonItem layout="below" onClick={askSearch}><FaSearch size={12} /> {q || "Artists, albums, songs"}</ButtonItem>
       </PanelSectionRow>
       {busy && <Loading />}
       {!busy && q.trim().length >= 2 && !res.length && <Note>No results.</Note>}
@@ -861,7 +920,7 @@ function DownloadsView() {
       )}
 
       {!songs.length && !queued.length && (
-        <Note>Nothing downloaded yet. Use Download on an album or playlist, or press ≡ on a song.</Note>
+        <Note>Nothing downloaded yet. Press the download button next to a song, album or playlist.</Note>
       )}
       {songs.map((s, i) => (
         <Row
@@ -1115,9 +1174,9 @@ function SettingsView({ state, onSignOut }: { state: BackendState; onSignOut: ()
 // home
 // --------------------------------------------------------------------------
 
-function Shelf({ title, load }: { title: string; load: () => Promise<Item[]>; key?: string }) {
+function Shelf({ title, load, rev }: { title: string; load: () => Promise<Item[]>; rev?: unknown }) {
   const [items, setItems] = useState<Item[] | null>(null);
-  useEffect(() => { load().then(setItems).catch(() => setItems([])); }, []);
+  useEffect(() => { if (rev !== null) load().then(setItems).catch(() => setItems((old) => old ?? [])); }, [rev]);
   if (items && !items.length) return null;
   return (
     <>
@@ -1144,6 +1203,7 @@ function Shelf({ title, load }: { title: string; load: () => Promise<Item[]>; ke
 function HomeView({ onSettings }: { onSettings: () => void }) {
   const p = usePlayer();
   const s = useSync();
+  const visible = useQuickAccessVisible(); // reload when the menu is opened again
   const lib: [ListKind, string, ReactNode][] = [
     ["albums", "Albums", <FaCompactDisc />],
     ["artists", "Artists", <FaUser />],
@@ -1159,12 +1219,12 @@ function HomeView({ onSettings }: { onSettings: () => void }) {
       {p.current && <PanelSection title="Now playing"><MiniPlayer /></PanelSection>}
       <PanelSection>
         <BtnRow>
-          <Btn tool icon={<FaSearch />} label="Search" onClick={() => go({ kind: "search" })} />
+          <Btn tool icon={<FaSearch />} label="Search" onClick={() => { go({ kind: "search" }); if (!lastQuery) askSearch(); }} />
           <Btn tool icon={<FaRandom />} label="Shuffle" onClick={shuffleAll} />
           <Btn tool icon={<FaDownload />} label="Downloads" onClick={() => go({ kind: "downloads" })} />
           <Btn tool icon={<FaCog />} label="Settings" onClick={onSettings} />
         </BtnRow>
-        <Shelf key={`new${s.rev}`} title="Recently added" load={() => B.latestAlbums(12)} />
+        <Shelf rev={visible ? s.rev : null} title="Recently added" load={() => B.latestAlbums(12)} />
         {p.recent.length > 0 && <Shelf title="Jump back in" load={async () => p.recent} />}
       </PanelSection>
       <PanelSection title="Library">

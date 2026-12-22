@@ -88,16 +88,28 @@ export async function listFrom(path: string, params: Record<string, any>): Promi
   return { items: r.data.Items ?? [], total: r.data.TotalRecordCount ?? 0 };
 }
 
+// Newest songs by date added. Not /Items/Latest: that leaves out songs you've
+// already played (Jellyfin's "hide played in latest", on by default).
+export const NEWEST = { IncludeItemTypes: "Audio", SortBy: "DateCreated,SortName", SortOrder: "Descending" };
+
+/** Newest additions: an album when several of its songs are new, else the song. */
 export async function latestAlbums(limit = 16): Promise<Item[]> {
-  const r = await api<Item[]>("/Items/Latest", {
-    userId: "{userId}",
-    IncludeItemTypes: "Audio",
-    Limit: limit,
-    Fields: FIELDS,
-    GroupItems: "true",
-  });
-  if (!r.ok) throw new Error(r.error || "Request failed");
-  return r.data ?? [];
+  const songs = (await items({ ...NEWEST, Limit: 200, EnableTotalRecordCount: "false" })).items;
+  const count = new Map<string, number>();
+  for (const s of songs) if (s.AlbumId) count.set(s.AlbumId, (count.get(s.AlbumId) || 0) + 1);
+  const out: Item[] = [];
+  const seen = new Set<string>();
+  for (const s of songs) {
+    if (out.length >= limit) break;
+    if (!s.AlbumId || count.get(s.AlbumId) === 1) { out.push(s); continue; }
+    if (seen.has(s.AlbumId)) continue;
+    seen.add(s.AlbumId);
+    out.push({
+      Id: s.AlbumId, Name: s.Album || "Album", Type: "MusicAlbum", AlbumArtist: s.AlbumArtist,
+      ProductionYear: s.ProductionYear, ImageTags: s.AlbumPrimaryImageTag ? { Primary: s.AlbumPrimaryImageTag } : undefined,
+    });
+  }
+  return out;
 }
 
 export async function instantMix(id: string, limit = 100): Promise<Item[]> {
