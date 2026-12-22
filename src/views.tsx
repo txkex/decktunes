@@ -18,11 +18,12 @@ import { memo, useEffect, useMemo, useRef, useState, ReactNode, CSSProperties } 
 import {
   FaCheckCircle, FaChevronLeft, FaClock, FaCog, FaCompactDisc, FaDownload, FaFolderOpen, FaHeart, FaHistory,
   FaListUl, FaMagic, FaMicrophoneAlt, FaMusic, FaPause, FaPlay, FaRandom, FaRedo, FaRegHeart, FaSearch,
-  FaSlidersH, FaStar, FaStepBackward, FaStepForward, FaTags, FaTrash, FaUser, FaVolumeUp,
+  FaSlidersH, FaStar, FaStepBackward, FaStepForward, FaSync, FaTags, FaTrash, FaUser, FaVolumeUp,
 } from "react-icons/fa";
 import * as B from "./backend";
 import type { Item, BackendState } from "./backend";
 import { ACCENTS, EQ_FREQS, EQ_PRESETS, player, slim, usePlayer, useTime } from "./player";
+import { syncLibrary, useSync } from "./sync";
 
 // --------------------------------------------------------------------------
 // navigation (module level, so the page survives closing the menu)
@@ -1114,7 +1115,7 @@ function SettingsView({ state, onSignOut }: { state: BackendState; onSignOut: ()
 // home
 // --------------------------------------------------------------------------
 
-function Shelf({ title, load }: { title: string; load: () => Promise<Item[]> }) {
+function Shelf({ title, load }: { title: string; load: () => Promise<Item[]>; key?: string }) {
   const [items, setItems] = useState<Item[] | null>(null);
   useEffect(() => { load().then(setItems).catch(() => setItems([])); }, []);
   if (items && !items.length) return null;
@@ -1142,6 +1143,7 @@ function Shelf({ title, load }: { title: string; load: () => Promise<Item[]> }) 
 
 function HomeView({ onSettings }: { onSettings: () => void }) {
   const p = usePlayer();
+  const s = useSync();
   const lib: [ListKind, string, ReactNode][] = [
     ["albums", "Albums", <FaCompactDisc />],
     ["artists", "Artists", <FaUser />],
@@ -1162,10 +1164,15 @@ function HomeView({ onSettings }: { onSettings: () => void }) {
           <Btn tool icon={<FaDownload />} label="Downloads" onClick={() => go({ kind: "downloads" })} />
           <Btn tool icon={<FaCog />} label="Settings" onClick={onSettings} />
         </BtnRow>
-        <Shelf title="Recently added" load={() => B.latestAlbums(12)} />
+        <Shelf key={`new${s.rev}`} title="Recently added" load={() => B.latestAlbums(12)} />
         {p.recent.length > 0 && <Shelf title="Jump back in" load={async () => p.recent} />}
       </PanelSection>
       <PanelSection title="Library">
+        <BtnRow>
+          <Btn icon={<FaSync size={12} />} disabled={s.busy}
+            label={!s.busy ? "Sync library" : s.pct === null ? "Syncing…" : `Scanning… ${s.pct}%`}
+            onClick={async () => { const m = await syncLibrary(); if (m) toast(m); }} />
+        </BtnRow>
         {lib.map(([k, title, icon]) => (
           <Row key={k} title={title} icon={<div style={{ width: 22, display: "flex", justifyContent: "center", color: accent() }}>{icon}</div>}
             onClick={() => go({ kind: "list", list: k, title })} />
